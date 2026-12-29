@@ -1,0 +1,8 @@
+Photograph: "The Golden Dome of Imam Reza shrine - 21 March 2018 (13970101 0339269).jpg"
+Author/source: Khamenei.ir
+Original photograph: https://farsi.khamenei.ir/ndata/news/39269/B/13970101_0339269.jpg
+Source page: https://commons.wikimedia.org/wiki/File:The_Golden_Dome_of_Imam_Reza_shrine_-_21_March_2018_(13970101_0339269).jpg
+License: Creative Commons Attribution 4.0 International (CC BY 4.0)
+License URL: https://creativecommons.org/licenses/by/4.0/
+Use: Application launcher icon and in-app shrine photograph.
+Changes: The photograph is cropped by the Android launcher icon mask and by the in-app image container.
