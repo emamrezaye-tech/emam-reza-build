@@ -15,22 +15,54 @@ internal data class RecordDownloadItem(
 )
 
 internal object RecordDownloadManager {
-    fun saveUri(context: Context, source: Uri, destination: Uri) {
+    fun saveUri(
+        context: Context,
+        source: Uri,
+        destination: Uri,
+        onProgress: (Long, Long) -> Unit = { _, _ -> }
+    ) {
+        val total = sourceLength(context, source)
         val input = AttachmentFileEncryption.openInputStream(context, source)
         val output = context.contentResolver.openOutputStream(destination, "w")
             ?: throw IllegalStateException("امکان ایجاد فایل مقصد وجود ندارد.")
-        input.use { from -> output.use { to -> from.copyTo(to) } }
+        var copied = 0L
+        input.use { from -> output.use { to ->
+            val buffer = ByteArray(128 * 1024)
+            while (true) {
+                val count = from.read(buffer)
+                if (count < 0) break
+                to.write(buffer, 0, count)
+                copied += count
+                onProgress(copied, total)
+            }
+            to.flush()
+        } }
+        check(copied > 0L) { "فایل خالی بود یا داده‌ای برای دانلود دریافت نشد." }
+        if (total > 0L) check(copied == total) { "دانلود کامل نشد: $copied از $total بایت دریافت شد." }
     }
+
+    private fun sourceLength(context: Context, uri: Uri): Long = try {
+        if (uri.scheme == "file") java.io.File(uri.path ?: return -1L).length()
+        else context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+    } catch (_: Exception) { -1L }
 
     suspend fun exportSelectedRecordsZip(
         context: Context,
         dao: AttachmentDao,
         records: List<RecordDownloadItem>,
         destination: Uri,
-        ownerType: String
+        ownerType: String,
+        onProgress: (Long, Long, String) -> Unit = { _, _, _ -> }
     ): Pair<Int, Int> {
         var saved = 0
         var failed = 0
+        val allAttachments = records.flatMap { dao.getForOwner(ownerType, it.id) }
+        val sources = buildList {
+            records.forEach { if (it.facePhotoUri.isNotBlank()) add(Uri.parse(it.facePhotoUri)) }
+            allAttachments.forEach { add(Uri.parse(it.contentUri)) }
+        }
+        val totalBytes = sources.sumOf { sourceLength(context, it).coerceAtLeast(0L) }
+        var completedBytes = 0L
         val output = context.contentResolver.openOutputStream(destination, "w")
             ?: throw IllegalStateException("امکان ایجاد فایل ZIP وجود ندارد.")
         output.use { stream ->
@@ -50,7 +82,14 @@ internal object RecordDownloadManager {
                         try {
                             open().use { input ->
                                 zip.putNextEntry(ZipEntry("$folder/$entry"))
-                                input.copyTo(zip)
+                                val buffer = ByteArray(128 * 1024)
+                                while (true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    zip.write(buffer, 0, count)
+                                    completedBytes += count
+                                    onProgress(completedBytes, totalBytes, name)
+                                }
                                 zip.closeEntry()
                             }
                             saved++
