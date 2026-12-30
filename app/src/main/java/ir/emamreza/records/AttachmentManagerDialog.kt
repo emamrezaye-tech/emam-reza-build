@@ -19,6 +19,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -54,30 +55,57 @@ internal fun AttachmentManagerDialog(
     val scope = rememberCoroutineScope()
     val attachments by dao.observeForOwner(ownerType, ownerId).collectAsState(initial = emptyList())
     var pendingSingleDownloadId by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var downloadProgress by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Float?>(null) }
+    var downloadProgressText by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    var downloadBusy by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    fun updateProgress(done: Long, total: Long, name: String) {
+        downloadProgress = if (total > 0L) (done.toFloat() / total).coerceIn(0f, 1f) else null
+        downloadProgressText = if (total > 0L) "$name - ${(done * 100 / total).coerceIn(0L, 100L)}٪"
+            else "$name - ${done / (1024 * 1024)} مگابایت دریافت شده"
+    }
     val singleDownloadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { destination ->
         onExternalActivityFinish()
         val item = attachments.firstOrNull { it.id == pendingSingleDownloadId }
         if (destination != null && item != null) scope.launch {
+            downloadBusy = true
+            downloadProgress = 0f
+            downloadProgressText = "آماده‌سازی ${item.displayName}"
             try {
                 withContext(Dispatchers.IO) {
-                    RecordDownloadManager.saveUri(context, Uri.parse(item.contentUri), destination)
+                    RecordDownloadManager.saveUri(context, Uri.parse(item.contentUri), destination) { done, total ->
+                        scope.launch(Dispatchers.Main) { updateProgress(done, total, item.displayName) }
+                    }
                 }
                 Toast.makeText(context, "فایل «${item.displayName}» ذخیره شد.", Toast.LENGTH_SHORT).show()
             } catch (e: Exception) {
                 Toast.makeText(context, "دانلود فایل ناموفق بود: ${e.message ?: "خطای نامشخص"}", Toast.LENGTH_LONG).show()
             } finally {
+                downloadBusy = false
+                downloadProgress = null
+                downloadProgressText = ""
                 pendingSingleDownloadId = 0L
             }
-        } else pendingSingleDownload = null
+        } else pendingSingleDownloadId = 0L
     }
     val zipExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { destination ->
         onExternalActivityFinish()
         if (destination != null) scope.launch {
+            downloadBusy = true
+            downloadProgress = 0f
+            downloadProgressText = "آماده‌سازی فایل‌های پیوست"
             try {
-                val result = withContext(Dispatchers.IO) { exportAttachmentsZip(context, attachments, destination) }
+                val result = withContext(Dispatchers.IO) {
+                    exportAttachmentsZip(context, attachments, destination) { done, total, name ->
+                        scope.launch(Dispatchers.Main) { updateProgress(done, total, name) }
+                    }
+                }
                 Toast.makeText(context, "ذخیره گروهی انجام شد: ${result.first} فایل؛ ناموفق: ${result.second}", Toast.LENGTH_LONG).show()
             } catch (e: Exception) {
                 Toast.makeText(context, "ساخت فایل ZIP ناموفق بود: ${e.message ?: "خطای نامشخص"}", Toast.LENGTH_LONG).show()
+            } finally {
+                downloadBusy = false
+                downloadProgress = null
+                downloadProgressText = ""
             }
         }
     }
@@ -175,15 +203,44 @@ internal fun AttachmentManagerDialog(
         },
         confirmButton = { TextButton(onClick = onClose) { Text("بستن") } }
     )
+    if (downloadBusy) {
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("در حال دانلود مستندات") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(downloadProgressText)
+                    if (downloadProgress != null) {
+                        LinearProgressIndicator(progress = { downloadProgress!! }, modifier = Modifier.fillMaxWidth())
+                        Text("${(downloadProgress!! * 100).toInt()}٪")
+                    } else {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text("در حال دریافت داده‌ها…")
+                    }
+                    Text("لطفاً تا پایان عملیات منتظر بمانید.")
+                }
+            },
+            confirmButton = {}
+        )
+    }
 }
 
 private fun exportAttachmentsZip(
     context: Context,
     items: List<AttachmentRecord>,
-    destination: Uri
+    destination: Uri,
+    onProgress: (Long, Long, String) -> Unit = { _, _, _ -> }
 ): Pair<Int, Int> {
     var saved = 0
     var failed = 0
+    val totalBytes = items.sumOf { item ->
+        try {
+            val uri = Uri.parse(item.contentUri)
+            if (uri.scheme == "file") File(uri.path ?: "").length().coerceAtLeast(0L)
+            else context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }?.coerceAtLeast(0L) ?: 0L
+        } catch (_: Exception) { 0L }
+    }
+    var completedBytes = 0L
     val output = context.contentResolver.openOutputStream(destination, "w")
         ?: throw IllegalStateException("امکان ایجاد فایل ZIP وجود ندارد.")
     output.use { stream ->
@@ -207,7 +264,16 @@ private fun exportAttachmentsZip(
                     try {
                         zip.putNextEntry(ZipEntry(entryName))
                         entryOpen = true
-                        input.use { it.copyTo(zip) }
+                        input.use { from ->
+                            val buffer = ByteArray(128 * 1024)
+                            while (true) {
+                                val count = from.read(buffer)
+                                if (count < 0) break
+                                zip.write(buffer, 0, count)
+                                completedBytes += count
+                                onProgress(completedBytes, totalBytes, item.displayName)
+                            }
+                        }
                         zip.closeEntry()
                         entryOpen = false
                         saved++
