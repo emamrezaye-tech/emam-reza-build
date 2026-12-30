@@ -184,6 +184,7 @@ class MainActivity : FragmentActivity() {
                 var form by remember { mutableStateOf(false) }
                 var saveResetKey by remember { mutableIntStateOf(0) }
                 var analytics by remember { mutableStateOf(false) }
+                var analyticsSectionDialog by remember { mutableStateOf(false) }
                 var duplicate by remember { mutableStateOf<Triple<CaseRecord, List<CaseRecord>, List<Uri>>?>(null) }
                 var backupMenu by remember { mutableStateOf(false) }
                 var exportMenu by remember { mutableStateOf(false) }
@@ -412,7 +413,7 @@ class MainActivity : FragmentActivity() {
                                 selectedIds = emptySet()
                                 showMainMenu = false
                             })
-                            DropdownMenuItem(text = { Text("تحلیل و آماردهی") }, onClick = { if (dashboard) { page=Page.PEOPLE; dashboard=false; search="" }; analytics=true; selectionMode=false; selectedIds=emptySet(); showMainMenu=false })
+                            DropdownMenuItem(text = { Text("تحلیل و آماردهی") }, onClick = { showMainMenu=false; if (dashboard) analyticsSectionDialog=true else { analytics=true; selectionMode=false; selectedIds=emptySet() } })
                             DropdownMenuItem(text = { Text("خروجی اطلاعات") }, onClick = { exportMenu=true; showMainMenu=false })
                             DropdownMenuItem(text = { Text("پشتیبان‌گیری و بازیابی") }, onClick = { showBackupSettings=true; showMainMenu=false })
                             DropdownMenuItem(text = { Text("تغییر رمز ورود") }, onClick = { showChangePassword=true; showMainMenu=false })
@@ -802,6 +803,38 @@ class MainActivity : FragmentActivity() {
                             form=false
                         }
                     }
+                }
+                if (analyticsSectionDialog) {
+                    AlertDialog(
+                        onDismissRequest = { analyticsSectionDialog = false },
+                        title = { Text("انتخاب بخش برای تحلیل و آماردهی") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    Page.PEOPLE to "آمار اشخاص",
+                                    Page.FOREIGN to "آمار اتباع",
+                                    Page.WATCH to "آمار دیده‌بان",
+                                    Page.VIRTUAL_SPACE to "آمار فضای مجازی"
+                                ).forEach { (selectedPage, label) ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            page = selectedPage
+                                            dashboard = false
+                                            analytics = true
+                                            search = ""
+                                            selectionMode = false
+                                            selectedIds = emptySet()
+                                            analyticsSectionDialog = false
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text(label) }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { analyticsSectionDialog = false }) { Text("بستن") }
+                        }
+                    )
                 }
                 if (exportFormatDialog) {
                     AlertDialog(
