@@ -29,7 +29,9 @@ object ExportManager {
                 }
                 query.use { c ->
                     for (i in 0 until c.columnCount) headers.add(label(c.getColumnName(i)))
-                    while (c.moveToNext()) rows.add((0 until c.columnCount).map { i ->
+                    if (scope == BackupScope.ALL) headers.add("بخش")
+                    while (c.moveToNext()) {
+                        val values = (0 until c.columnCount).map { i ->
                         val column = c.getColumnName(i)
                         val raw = if (c.getType(i) == android.database.Cursor.FIELD_TYPE_NULL) "" else if (c.getType(i) == android.database.Cursor.FIELD_TYPE_BLOB) "[داده باینری]" else c.getString(i) ?: ""
                         when {
@@ -37,7 +39,19 @@ object ExportManager {
                             column.endsWith("Uri") || column == "mediaUris" -> if (raw.isBlank()) "" else "پیوست دارد"
                             else -> raw
                         }
-                    })
+                        if (scope == BackupScope.ALL) {
+                            val section = if (table == "attachments") {
+                                when (runCatching { c.getString(c.getColumnIndexOrThrow("ownerType")) }.getOrDefault("")) {
+                                    "person" -> "اشخاص"
+                                    "foreign" -> "اتباع"
+                                    "watch" -> "دیده‌بان"
+                                    "virtual_space" -> "فضای مجازی"
+                                    else -> "نامشخص"
+                                }
+                            } else title(table)
+                            rows.add(values + section)
+                        } else rows.add(values)
+                    }
                 }
                 Sheet(title(table), headers, rows)
             }
