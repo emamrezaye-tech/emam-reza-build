@@ -53,10 +53,10 @@ internal fun AttachmentManagerDialog(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val attachments by dao.observeForOwner(ownerType, ownerId).collectAsState(initial = emptyList())
-    var pendingSingleDownload by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<AttachmentRecord?>(null) }
+    var pendingSingleDownloadId by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableLongStateOf(0L) }
     val singleDownloadLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { destination ->
         onExternalActivityFinish()
-        val item = pendingSingleDownload
+        val item = attachments.firstOrNull { it.id == pendingSingleDownloadId }
         if (destination != null && item != null) scope.launch {
             try {
                 withContext(Dispatchers.IO) {
@@ -66,7 +66,7 @@ internal fun AttachmentManagerDialog(
             } catch (e: Exception) {
                 Toast.makeText(context, "دانلود فایل ناموفق بود: ${e.message ?: "خطای نامشخص"}", Toast.LENGTH_LONG).show()
             } finally {
-                pendingSingleDownload = null
+                pendingSingleDownloadId = 0L
             }
         } else pendingSingleDownload = null
     }
@@ -154,7 +154,7 @@ internal fun AttachmentManagerDialog(
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                         TextButton(onClick = { scope.launch { openAttachment(context, item) } }) { Text("بازکردن") }
                                         TextButton(onClick = {
-                                            pendingSingleDownload = item
+                                            pendingSingleDownloadId = item.id
                                             onExternalActivityStart()
                                             singleDownloadLauncher.launch(item.displayName.ifBlank { "مستند-${item.id}" })
                                         }) { Text("دانلود") }
