@@ -188,12 +188,22 @@ class MainActivity : FragmentActivity() {
                 var backupMenu by remember { mutableStateOf(false) }
                 var exportMenu by remember { mutableStateOf(false) }
                 var exportFormatDialog by remember { mutableStateOf(false) }
-                var pendingExportScope by remember { mutableStateOf<BackupScope?>(null) }
+                var pendingExportScope by androidx.compose.runtime.saveable.rememberSaveable(
+                    stateSaver = androidx.compose.runtime.saveable.Saver<BackupScope?, String>(
+                        save = { it?.name ?: "" },
+                        restore = { saved -> saved.takeIf { it.isNotBlank() }?.let { BackupScope.valueOf(it) } }
+                    )
+                ) { mutableStateOf(null) }
                 var pendingExportFormat by remember { mutableStateOf("csv") }
                 var backupPasswordDialog by remember { mutableStateOf(false) }
                 var restorePasswordDialog by remember { mutableStateOf(false) }
-                var backupPassword by remember { mutableStateOf("") }
-                var pendingBackupScope by remember { mutableStateOf<BackupScope?>(null) }
+                var backupPassword by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+                var pendingBackupScope by androidx.compose.runtime.saveable.rememberSaveable(
+                    stateSaver = androidx.compose.runtime.saveable.Saver<BackupScope?, String>(
+                        save = { it?.name ?: "" },
+                        restore = { saved -> saved.takeIf { it.isNotBlank() }?.let { BackupScope.valueOf(it) } }
+                    )
+                ) { mutableStateOf(null) }
                 var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
                 var operationMessage by remember { mutableStateOf<String?>(null) }
                 var backupBusy by remember { mutableStateOf(false) }
@@ -215,9 +225,22 @@ class MainActivity : FragmentActivity() {
                 var selectionMode by remember { mutableStateOf(false) }
                 var selectedIds by remember { mutableStateOf(setOf<Long>()) }
                 var bulkDeleteConfirm by remember { mutableStateOf(false) }
-                var pendingRecordDownloadItems by remember { mutableStateOf<List<RecordDownloadItem>>(emptyList()) }
-                var pendingRecordDownloadOwnerType by remember { mutableStateOf("person") }
-                var pendingFacePhotoUri by remember { mutableStateOf("") }
+                var pendingRecordDownloadItems by androidx.compose.runtime.saveable.rememberSaveable(
+                    stateSaver = androidx.compose.runtime.saveable.Saver<List<RecordDownloadItem>, String>(
+                        save = { rows -> org.json.JSONArray().apply {
+                            rows.forEach { row -> put(org.json.JSONObject().put("id", row.id).put("title", row.title).put("face", row.facePhotoUri)) }
+                        }.toString() },
+                        restore = { saved -> runCatching {
+                            val array = org.json.JSONArray(saved)
+                            List(array.length()) { index ->
+                                val row = array.getJSONObject(index)
+                                RecordDownloadItem(row.getLong("id"), row.optString("title"), row.optString("face"))
+                            }
+                        }.getOrDefault(emptyList()) }
+                    )
+                ) { mutableStateOf(emptyList()) }
+                var pendingRecordDownloadOwnerType by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("person") }
+                var pendingFacePhotoUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
                 var pendingFacePhotoName by remember { mutableStateOf("عکس-چهره.jpg") }
                 val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
                     externalPickerInProgress = false
