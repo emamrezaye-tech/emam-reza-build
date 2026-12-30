@@ -320,7 +320,7 @@ internal suspend fun openAttachment(context: Context, item: AttachmentRecord) {
         val viewUri = withContext(Dispatchers.IO) {
             AttachmentFileEncryption.cleanupTemporaryFiles(context)
             if (original.scheme == "file") {
-                val plaintext = AttachmentFileEncryption.decryptToCache(context, original)
+                val plaintext = AttachmentFileEncryption.decryptToCache(context, original, originalFileName = item.displayName)
                 FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", plaintext)
             } else original
         }
