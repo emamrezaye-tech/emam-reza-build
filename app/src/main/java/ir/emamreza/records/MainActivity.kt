@@ -209,6 +209,9 @@ class MainActivity : FragmentActivity() {
                 var backupBusy by remember { mutableStateOf(false) }
                 var backupProgress by remember { mutableStateOf("آماده‌سازی...") }
                 var backupProgressPercent by remember { mutableStateOf<Float?>(null) }
+                var attachmentDownloadBusy by remember { mutableStateOf(false) }
+                var attachmentDownloadProgress by remember { mutableStateOf<Float?>(null) }
+                var attachmentDownloadText by remember { mutableStateOf("") }
                 var attachmentTarget by remember { mutableStateOf<Pair<String, Long>?>(null) }
                 var editingRecord by remember { mutableStateOf<Pair<String, Long>?>(null) }
                 var detailsTarget by remember { mutableStateOf<Pair<String, Long>?>(null) }
@@ -306,14 +309,26 @@ class MainActivity : FragmentActivity() {
                     val items = pendingRecordDownloadItems
                     val ownerType = pendingRecordDownloadOwnerType
                     if (destination != null && items.isNotEmpty()) lifecycleScope.launch {
+                        attachmentDownloadBusy = true
+                        attachmentDownloadProgress = 0f
+                        attachmentDownloadText = "آماده‌سازی فایل‌های پیوست"
                         try {
                             val result = withContext(Dispatchers.IO) {
-                                RecordDownloadManager.exportSelectedRecordsZip(this@MainActivity, db.attachmentDao(), items, destination, ownerType)
+                                RecordDownloadManager.exportSelectedRecordsZip(this@MainActivity, db.attachmentDao(), items, destination, ownerType) { done, total, name ->
+                                    runOnUiThread {
+                                        attachmentDownloadProgress = if (total > 0L) (done.toFloat() / total).coerceIn(0f, 1f) else null
+                                        attachmentDownloadText = if (total > 0L) "$name - ${(done * 100 / total).coerceIn(0L, 100L)}٪"
+                                            else "$name - ${done / (1024 * 1024)} مگابایت دریافت شده"
+                                    }
+                                }
                             }
                             operationMessage = "دانلود گروهی انجام شد: ${result.first} فایل؛ ناموفق: ${result.second}"
                         } catch (e: Exception) {
                             operationMessage = "دانلود گروهی ناموفق بود: ${e.message ?: "خطای نامشخص"}"
                         } finally {
+                            attachmentDownloadBusy = false
+                            attachmentDownloadProgress = null
+                            attachmentDownloadText = ""
                             pendingRecordDownloadItems = emptyList()
                         }
                     } else pendingRecordDownloadItems = emptyList()
@@ -322,14 +337,26 @@ class MainActivity : FragmentActivity() {
                     externalPickerInProgress = false
                     val source = pendingFacePhotoUri
                     if (destination != null && source.isNotBlank()) lifecycleScope.launch {
+                        attachmentDownloadBusy = true
+                        attachmentDownloadProgress = 0f
+                        attachmentDownloadText = "آماده‌سازی عکس چهره"
                         try {
                             withContext(Dispatchers.IO) {
-                                RecordDownloadManager.saveUri(this@MainActivity, Uri.parse(source), destination)
+                                RecordDownloadManager.saveUri(this@MainActivity, Uri.parse(source), destination) { done, total ->
+                                    runOnUiThread {
+                                        attachmentDownloadProgress = if (total > 0L) (done.toFloat() / total).coerceIn(0f, 1f) else null
+                                        attachmentDownloadText = if (total > 0L) "عکس چهره - ${(done * 100 / total).coerceIn(0L, 100L)}٪"
+                                            else "عکس چهره - ${done / (1024 * 1024)} مگابایت دریافت شده"
+                                    }
+                                }
                             }
                             operationMessage = "عکس چهره ذخیره شد."
                         } catch (e: Exception) {
                             operationMessage = "ذخیره عکس چهره ناموفق بود: ${e.message ?: "خطای نامشخص"}"
                         } finally {
+                            attachmentDownloadBusy = false
+                            attachmentDownloadProgress = null
+                            attachmentDownloadText = ""
                             pendingFacePhotoUri = ""
                         }
                     } else pendingFacePhotoUri = ""
@@ -922,6 +949,26 @@ class MainActivity : FragmentActivity() {
                 operationMessage?.let { msg ->
                     AlertDialog(onDismissRequest = { operationMessage = null }, title = { Text("گزارش عملیات") },
                         text = { Text(msg) }, confirmButton = { TextButton(onClick = { operationMessage = null }) { Text("متوجه شدم") } })
+                }
+                if (attachmentDownloadBusy) {
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text("در حال دانلود مستندات") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(attachmentDownloadText)
+                                if (attachmentDownloadProgress != null) {
+                                    LinearProgressIndicator(progress = { attachmentDownloadProgress!! }, modifier = Modifier.fillMaxWidth())
+                                    Text("${(attachmentDownloadProgress!! * 100).toInt()}٪")
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    Text("در حال دریافت داده‌ها…")
+                                }
+                                Text("لطفاً تا پایان عملیات منتظر بمانید.")
+                            }
+                        },
+                        confirmButton = {}
+                    )
                 }
                 if (showAboutDialog) {
                     AlertDialog(
