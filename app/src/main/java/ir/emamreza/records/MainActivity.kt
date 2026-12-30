@@ -412,7 +412,7 @@ class MainActivity : FragmentActivity() {
                                 selectedIds = emptySet()
                                 showMainMenu = false
                             })
-                            DropdownMenuItem(text = { Text("تحلیل و آماردهی") }, onClick = { analytics=true; selectionMode=false; selectedIds=emptySet(); showMainMenu=false })
+                            DropdownMenuItem(text = { Text("تحلیل و آماردهی") }, onClick = { if (dashboard) { page=Page.PEOPLE; dashboard=false; search="" }; analytics=true; selectionMode=false; selectedIds=emptySet(); showMainMenu=false })
                             DropdownMenuItem(text = { Text("خروجی اطلاعات") }, onClick = { exportMenu=true; showMainMenu=false })
                             DropdownMenuItem(text = { Text("پشتیبان‌گیری و بازیابی") }, onClick = { showBackupSettings=true; showMainMenu=false })
                             DropdownMenuItem(text = { Text("تغییر رمز ورود") }, onClick = { showChangePassword=true; showMainMenu=false })
