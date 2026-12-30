@@ -1619,11 +1619,18 @@ private fun DashboardHome(
     peopleCount: Int, foreignCount: Int, watchCount: Int, virtualCount: Int,
     onOpen: (Page) -> Unit, onAnalytics: (Page) -> Unit, onSettings: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(Modifier.fillMaxWidth().height(166.dp), shape=RoundedCornerShape(22.dp),
-            colors=CardDefaults.cardColors(containerColor=Color(0xFF07382F)),
-            border=androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFB99A4B)),
-            elevation=CardDefaults.cardElevation(defaultElevation=4.dp)) {
+    val total = peopleCount + foreignCount + watchCount + virtualCount
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Card(
+            Modifier.fillMaxWidth().height(188.dp),
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF07382D)),
+            border = androidx.compose.foundation.BorderStroke(1.3.dp, Color(0xFFD8B65D)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+        ) {
             Box(Modifier.fillMaxSize()) {
                 Image(
                     painter = painterResource(id = R.drawable.imam_reza_shrine),
@@ -1633,55 +1640,96 @@ private fun DashboardHome(
                 )
                 Box(
                     Modifier.fillMaxSize().background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(Color(0xAA031B16), Color(0x44031B16), Color(0xCC031B16))
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(Color(0xEE03251D), Color(0x9903251D), Color(0xCC03251D))
                         )
                     )
                 )
                 Column(
-                    Modifier.align(androidx.compose.ui.Alignment.Center).fillMaxWidth().padding(horizontal = 12.dp),
-                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Modifier.align(androidx.compose.ui.Alignment.CenterEnd).fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    Text(
-                        "السلام علیک یا علی بن موسی‌الرضا (ع)",
-                        color = Color(0xFFFFE6A6),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontFamily = FontFamily(Font(R.font.noto_nastaliq_urdu)),
-                        maxLines = 1,
-                        softWrap = false,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                    Text("سامانه امام رضا (ع)", color = Color.White, fontWeight = FontWeight.Bold,
-                        style = MaterialTheme.typography.titleMedium)
-                    Text("سامانه مدیریت و ثبت اطلاعات", color = Color(0xFFE7DDBF), style = MaterialTheme.typography.labelSmall)
+                    Text("بسم‌الله الرحمن الرحیم", color = Color(0xFFE7C66D),
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text("سامانه امام رضا (ع)", color = Color(0xFFFFF1D1),
+                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("سامانه مدیریت و ثبت اطلاعات", color = Color(0xFFE2D7B5),
+                        style = MaterialTheme.typography.bodySmall)
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(Color(0xAA0A5A43)).padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFFFFD978), modifier = Modifier.size(15.dp))
+                        Text("محیط امن و آفلاین", color = Color(0xFFFFE6A6), style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            DashboardTile("دیده‌بان","پایش و رصد",Icons.Default.Visibility,watchCount,Modifier.weight(1f).height(146.dp)){ onOpen(Page.WATCH) }
-            DashboardTile("ثبت مشخصات افراد","اطلاعات اشخاص",Icons.Default.Groups,peopleCount,Modifier.weight(1f).height(146.dp)){ onOpen(Page.PEOPLE) }
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF0B4033)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8F743D))
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                    Text("مجموع پرونده‌های ثبت‌شده", color = Color(0xFFE9DFC4), style = MaterialTheme.typography.labelMedium)
+                    Text(total.toString(), color = Color(0xFFFFD978), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF155642)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    Icon(Icons.Default.FolderCopy, contentDescription = null, tint = Color(0xFFFFD978), modifier = Modifier.size(27.dp))
+                }
+            }
         }
-        DashboardTile("ثبت مشخصات اتباع","اطلاعات اتباع و مهمانان",Icons.Default.Public,foreignCount,Modifier.fillMaxWidth().height(112.dp)){ onOpen(Page.FOREIGN) }
-        DashboardTile("فضای مجازی","ثبت و پایش فضای مجازی",Icons.Default.Language,virtualCount,Modifier.fillMaxWidth().height(104.dp)){ onOpen(Page.VIRTUAL_SPACE) }
-        Text("تحلیل و آماردهی مستقل هر بخش", color=Color(0xFFFFE6A6), fontWeight=FontWeight.Bold,
-            style=MaterialTheme.typography.titleSmall, modifier=Modifier.fillMaxWidth(),
-            textAlign=androidx.compose.ui.text.style.TextAlign.End)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            DashboardSmallTile("آمار اشخاص",Icons.Default.Assessment,Modifier.weight(1f).height(82.dp)){ onAnalytics(Page.PEOPLE) }
-            DashboardSmallTile("آمار اتباع",Icons.Default.Assessment,Modifier.weight(1f).height(82.dp)){ onAnalytics(Page.FOREIGN) }
+        Text("بخش‌های سامانه", color = Color(0xFFFFE6A6), fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardTile("ثبت مشخصات افراد","پرونده‌های اشخاص",Icons.Default.Groups,peopleCount,Modifier.weight(1f).height(150.dp)){ onOpen(Page.PEOPLE) }
+            DashboardTile("ثبت مشخصات اتباع","پرونده‌های اتباع",Icons.Default.Public,foreignCount,Modifier.weight(1f).height(150.dp)){ onOpen(Page.FOREIGN) }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            DashboardSmallTile("آمار دیده‌بان",Icons.Default.Assessment,Modifier.weight(1f).height(82.dp)){ onAnalytics(Page.WATCH) }
-            DashboardSmallTile("آمار فضای مجازی",Icons.Default.Assessment,Modifier.weight(1f).height(82.dp)){ onAnalytics(Page.VIRTUAL_SPACE) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardTile("دیده‌بان","ثبت و پایش مشاهدات",Icons.Default.Visibility,watchCount,Modifier.weight(1f).height(150.dp)){ onOpen(Page.WATCH) }
+            DashboardTile("فضای مجازی","ثبت و پایش محتوا",Icons.Default.Language,virtualCount,Modifier.weight(1f).height(150.dp)){ onOpen(Page.VIRTUAL_SPACE) }
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            DashboardSmallTile("تنظیمات و پشتیبان‌گیری",Icons.Default.Settings,Modifier.weight(1f).height(92.dp),onSettings)
-            DashboardSmallTile("راهنما و درباره برنامه",Icons.Default.Info,Modifier.weight(1f).height(92.dp),onSettings)
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF08372C)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8F743D))
+        ) {
+            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Icon(Icons.Default.Analytics, contentDescription = null, tint = Color(0xFFFFD978))
+                    Spacer(Modifier.width(8.dp))
+                    Text("تحلیل و آماردهی مستقل", color = Color(0xFFFFE6A6), fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DashboardSmallTile("آمار اشخاص",Icons.Default.Assessment,Modifier.weight(1f).height(76.dp)){ onAnalytics(Page.PEOPLE) }
+                    DashboardSmallTile("آمار اتباع",Icons.Default.Assessment,Modifier.weight(1f).height(76.dp)){ onAnalytics(Page.FOREIGN) }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DashboardSmallTile("آمار دیده‌بان",Icons.Default.Assessment,Modifier.weight(1f).height(76.dp)){ onAnalytics(Page.WATCH) }
+                    DashboardSmallTile("آمار فضای مجازی",Icons.Default.Assessment,Modifier.weight(1f).height(76.dp)){ onAnalytics(Page.VIRTUAL_SPACE) }
+                }
+            }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            DashboardSmallTile("تنظیمات و پشتیبان‌گیری",Icons.Default.Settings,Modifier.weight(1f).height(88.dp),onSettings)
+            DashboardSmallTile("راهنما و درباره برنامه",Icons.Default.Info,Modifier.weight(1f).height(88.dp),onSettings)
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
-
 @Composable
 private fun DashboardTile(title:String,subtitle:String,icon:ImageVector,count:Int,modifier:Modifier=Modifier,onClick:()->Unit) {
     Card(onClick=onClick,modifier=modifier,shape=RoundedCornerShape(22.dp),
