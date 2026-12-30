@@ -32,12 +32,13 @@ object ExportManager {
                     if (scope == BackupScope.ALL) headers.add("بخش")
                     while (c.moveToNext()) {
                         val values = (0 until c.columnCount).map { i ->
-                        val column = c.getColumnName(i)
-                        val raw = if (c.getType(i) == android.database.Cursor.FIELD_TYPE_NULL) "" else if (c.getType(i) == android.database.Cursor.FIELD_TYPE_BLOB) "[داده باینری]" else c.getString(i) ?: ""
-                        when {
-                            column == "createdAt" -> raw.toLongOrNull()?.let { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(it)) } ?: raw
-                            column.endsWith("Uri") || column == "mediaUris" -> if (raw.isBlank()) "" else "پیوست دارد"
-                            else -> raw
+                            val column = c.getColumnName(i)
+                            val raw = if (c.getType(i) == android.database.Cursor.FIELD_TYPE_NULL) "" else if (c.getType(i) == android.database.Cursor.FIELD_TYPE_BLOB) "[داده باینری]" else c.getString(i) ?: ""
+                            when {
+                                column == "createdAt" -> raw.toLongOrNull()?.let { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(it)) } ?: raw
+                                column.endsWith("Uri") || column == "mediaUris" -> if (raw.isBlank()) "" else "پیوست دارد"
+                                else -> raw
+                            }
                         }
                         if (scope == BackupScope.ALL) {
                             val section = if (table == "attachments") {
