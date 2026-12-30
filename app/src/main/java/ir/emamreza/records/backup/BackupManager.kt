@@ -150,13 +150,15 @@ object BackupManager {
                 }
                 // Do not touch the selected SAF document until the authenticated archive is complete.
                 try {
+                    val expectedBytes = tempEncrypted.length()
+                    check(expectedBytes > 0L) { "فایل پشتیبان رمزگذاری‌شده خالی تولید شد؛ ذخیره متوقف شد." }
                     runInterruptible(Dispatchers.IO) {
                         val output = context.contentResolver.openOutputStream(destination, "w")
                             ?: throw IllegalStateException("امکان نوشتن فایل پشتیبان وجود ندارد.")
+                        var copied = 0L
                         output.use { out ->
                             FileInputStream(tempEncrypted).use { input ->
                                 val buffer = ByteArray(128 * 1024)
-                                var copied = 0L
                                 while (true) {
                                     if (Thread.currentThread().isInterrupted) {
                                         throw InterruptedIOException("ذخیره فایل پشتیبان متوقف شد.")
@@ -169,6 +171,9 @@ object BackupManager {
                                 }
                                 out.flush()
                             }
+                        }
+                        check(copied == expectedBytes) {
+                            "ذخیره فایل پشتیبان ناقص بود: ${formatBytes(copied)} از ${formatBytes(expectedBytes)} بایت."
                         }
                     }
                 } catch (failure: Throwable) {
