@@ -45,7 +45,14 @@ internal object RecordDownloadManager {
         return try {
             if (uri.scheme == "file") {
                 val path = uri.path ?: return -1L
-                java.io.File(path).length()
+                val file = java.io.File(path)
+                val rawLength = file.length()
+                val header = ByteArray(4)
+                val encrypted = try {
+                    java.io.FileInputStream(file).use { it.read(header) == 4 } &&
+                        header.contentEquals(byteArrayOf(0x45, 0x52, 0x41, 0x46))
+                } catch (_: Exception) { false }
+                if (encrypted && rawLength >= 33L) rawLength - 33L else rawLength
             } else context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
         } catch (_: Exception) { -1L }
     }
