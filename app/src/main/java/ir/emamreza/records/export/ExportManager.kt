@@ -163,12 +163,20 @@ object ExportManager {
     }
 
     private fun writeCsv(out:java.io.OutputStream, sheets:List<Sheet>) {
-        val w=OutputStreamWriter(out,Charsets.UTF_8); w.write("\uFEFF")
-        sheets.forEachIndexed { index, sh ->
-            if(sheets.size>1) w.append("بخش,").append(csvCell(sh.name)).append("\r\n")
-            w.append(sh.headers.joinToString(","){csvCell(it)}).append("\r\n")
-            sh.rows.forEach { row->w.append(row.joinToString(","){csvCell(it)}).append("\r\n") }
-            if(index!=sheets.lastIndex) w.append("\r\n")
+        val w=OutputStreamWriter(out,Charsets.UTF_8)
+        w.write("\uFEFF")
+        // CSV has no worksheet concept. Export every selected table as one rectangular
+        // dataset so spreadsheet and phone viewers cannot stop at the first section.
+        val headers = sheets.flatMap { it.headers }.distinct()
+        w.append(headers.joinToString(",") { csvCell(it) }).append("\r\n")
+        sheets.forEach { sheet ->
+            val positions = sheet.headers.withIndex().associate { it.value to it.index }
+            sheet.rows.forEach { row ->
+                val values = headers.map { header ->
+                    positions[header]?.let { row.getOrNull(it).orEmpty() }.orEmpty()
+                }
+                w.append(values.joinToString(",") { csvCell(it) }).append("\r\n")
+            }
         }
         w.flush()
     }
