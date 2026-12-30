@@ -41,10 +41,14 @@ internal object RecordDownloadManager {
         if (total > 0L) check(copied == total) { "دانلود کامل نشد: $copied از $total بایت دریافت شد." }
     }
 
-    private fun sourceLength(context: Context, uri: Uri): Long = try {
-        if (uri.scheme == "file") java.io.File(uri.path ?: return -1L).length()
-        else context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
-    } catch (_: Exception) { -1L }
+    private fun sourceLength(context: Context, uri: Uri): Long {
+        return try {
+            if (uri.scheme == "file") {
+                val path = uri.path ?: return -1L
+                java.io.File(path).length()
+            } else context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length } ?: -1L
+        } catch (_: Exception) { -1L }
+    }
 
     suspend fun exportSelectedRecordsZip(
         context: Context,
@@ -56,10 +60,10 @@ internal object RecordDownloadManager {
     ): Pair<Int, Int> {
         var saved = 0
         var failed = 0
-        val allAttachments = records.flatMap { dao.getForOwner(ownerType, it.id) }
+        val attachmentMap = records.associate { it.id to dao.getForOwner(ownerType, it.id) }
         val sources = buildList {
             records.forEach { if (it.facePhotoUri.isNotBlank()) add(Uri.parse(it.facePhotoUri)) }
-            allAttachments.forEach { add(Uri.parse(it.contentUri)) }
+            attachmentMap.values.flatten().forEach { add(Uri.parse(it.contentUri)) }
         }
         val totalBytes = sources.sumOf { sourceLength(context, it).coerceAtLeast(0L) }
         var completedBytes = 0L
@@ -114,7 +118,7 @@ internal object RecordDownloadManager {
                         }
                     }
 
-                    val attachments = try { dao.getForOwner(ownerType, record.id) } catch (_: Exception) {
+                    val attachments = try { attachmentMap[record.id].orEmpty() } catch (_: Exception) {
                         failed++
                         emptyList()
                     }
