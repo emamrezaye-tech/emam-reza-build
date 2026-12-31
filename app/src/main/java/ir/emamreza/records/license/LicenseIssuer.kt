@@ -7,6 +7,12 @@ data class LicenseUserSummary(
     val lastCycle: Int
 )
 
+data class LicenseIssueHistory(
+    val sequence: Long,
+    val issuedAt: Long,
+    val expiresAt: Long
+)
+
 // Issuance counters use Long so removing the fixed cap does not introduce an Int overflow.
 interface LicenseIssuer {
     fun publicKeyBase64(): String
@@ -14,5 +20,6 @@ interface LicenseIssuer {
     fun registeredCount(): Long
     fun currentCycle(): Int
     fun userSummaries(query: String = "", limit: Int = 500): List<LicenseUserSummary>
+    fun issueHistory(username: String, limit: Int = 500): List<LicenseIssueHistory>
     fun issueCode(username: String, deviceBinding: String, expiresAt: Long, sequence: Long): String
 }
