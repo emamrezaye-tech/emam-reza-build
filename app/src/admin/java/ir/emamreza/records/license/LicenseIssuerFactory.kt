@@ -23,7 +23,6 @@ object LicenseIssuerFactory {
 private class AdminLicenseIssuer(private val context: Context) : LicenseIssuer {
     companion object {
         private const val KEY_ALIAS = "emamreza_admin_license_signing_v1"
-        private const val MAX_LICENSES = 100_000
         private val ISSUE_LOCK = Any()
     }
 
@@ -47,22 +46,36 @@ private class AdminLicenseIssuer(private val context: Context) : LicenseIssuer {
 
     override fun publicKeyBase64(): String {
         ensureKey()
-        val encoded = keyStore().getCertificate(KEY_ALIAS).publicKey.encoded
-        return Base64.getEncoder().encodeToString(encoded)
+        return Base64.getEncoder().encodeToString(keyStore().getCertificate(KEY_ALIAS).publicKey.encoded)
     }
 
     override fun fingerprint(): String = OfflineLicenseSecurity.fingerprint(publicKeyBase64())
 
-    override fun registeredCount(): Int = synchronized(ISSUE_LOCK) {
+    override fun registeredCount(): Long = synchronized(ISSUE_LOCK) {
+        val db = registry().openRegistry()
+        readMetaLong(db, "cycle_issued", readMeta(db, "registered_count", 0).toLong())
+    }
+
+    override fun currentCycle(): Int = synchronized(ISSUE_LOCK) {
+        readMeta(registry().openRegistry(), "cycle_number", 1)
+    }
+
+    override fun userSummaries(query: String, limit: Int): List<LicenseUserSummary> = synchronized(ISSUE_LOCK) {
         val db = registry().openRegistry()
         db.rawQuery(
-            "SELECT meta_value FROM registry_meta WHERE meta_key = 'registered_count'",
-            null
+            "SELECT username, issue_count, last_issued_at, last_cycle FROM registered_users " +
+                "WHERE username LIKE ? COLLATE NOCASE ORDER BY last_issued_at DESC LIMIT ?",
+            arrayOf("%" + query.trim() + "%", limit.coerceIn(1, 2000).toString())
         ).use { cursor ->
-            if (cursor.moveToFirst()) cursor.getInt(0)
-            else db.rawQuery("SELECT COUNT(*) FROM registered_users", null).use { count ->
-                check(count.moveToFirst()) { "خواندن تعداد مجوزهای ثبت‌شده ناموفق بود." }
-                count.getInt(0)
+            buildList {
+                while (cursor.moveToNext()) {
+                    add(LicenseUserSummary(
+                        username = cursor.getString(0).ifBlank { "کاربر قدیمی" },
+                        issuedCount = cursor.getLong(1),
+                        lastIssuedAt = cursor.getLong(2),
+                        lastCycle = cursor.getInt(3)
+                    ))
+                }
             }
         }
     }
@@ -79,26 +92,17 @@ private class AdminLicenseIssuer(private val context: Context) : LicenseIssuer {
             val db = registry().openRegistry()
             db.beginTransaction()
             try {
-                val existingSequence = db.rawQuery(
-                    "SELECT sequence FROM registered_users WHERE username_hash = ?",
+                val existing = db.rawQuery(
+                    "SELECT sequence, issue_count FROM registered_users WHERE username_hash = ?",
                     arrayOf(usernameHash)
-                ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
-                val registered = db.rawQuery(
-                    "SELECT meta_value FROM registry_meta WHERE meta_key = 'registered_count'",
-                    null
-                ).use { cursor ->
-                    if (cursor.moveToFirst()) cursor.getInt(0)
-                    else db.rawQuery("SELECT COUNT(*) FROM registered_users", null).use { count ->
-                        check(count.moveToFirst()) { "خواندن ظرفیت مجوزها ناموفق بود." }
-                        count.getInt(0)
-                    }
+                ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) to cursor.getLong(1) else null }
+                require(sequence > (existing?.first ?: 0L)) {
+                    "شماره مجوز باید از آخرین شماره صادرشده برای این نام کاربری بیشتر باشد."
                 }
-                if (existingSequence == null && registered >= MAX_LICENSES) {
-                    throw IllegalStateException("ظرفیت ۱۰۰٬۰۰۰ مجوز مستقل تکمیل شده است.")
-                }
-                require(sequence > (existingSequence ?: 0L)) {
-                    "شماره مجوز باید از آخرین شماره صادرشده بیشتر باشد."
-                }
+
+                val cycle = readMeta(db, "cycle_number", 1)
+                val cycleIssued = readMetaLong(db, "cycle_issued", readMeta(db, "registered_count", 0).toLong())
+                val nextIssuedTotal = Math.addExact(cycleIssued, 1L)
 
                 ensureKey()
                 val issuedAt = System.currentTimeMillis()
@@ -115,20 +119,18 @@ private class AdminLicenseIssuer(private val context: Context) : LicenseIssuer {
 
                 val values = ContentValues().apply {
                     put("username_hash", usernameHash)
+                    put("username", username)
                     put("sequence", sequence)
+                    put("issue_count", Math.addExact(existing?.second ?: 0L, 1L))
+                    put("last_issued_at", issuedAt)
+                    put("last_cycle", cycle)
                 }
                 check(db.insertWithOnConflict("registered_users", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
                     "ثبت سابقه صدور مجوز ناموفق بود؛ کد صادرشده را تحویل ندهید."
                 }
-                if (existingSequence == null) {
-                    val countValues = ContentValues().apply {
-                        put("meta_key", "registered_count")
-                        put("meta_value", (registered + 1).toString())
-                    }
-                    check(db.insertWithOnConflict("registry_meta", null, countValues, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
-                        "به‌روزرسانی ظرفیت ثبت‌شده ناموفق بود؛ کد صادرشده را تحویل ندهید."
-                    }
-                }
+                if (existing == null) writeMeta(db, "registered_count", readMeta(db, "registered_count", 0) + 1)
+                writeMeta(db, "cycle_number", cycle)
+                writeMetaLong(db, "cycle_issued", nextIssuedTotal)
                 db.setTransactionSuccessful()
                 code
             } finally {
@@ -137,8 +139,31 @@ private class AdminLicenseIssuer(private val context: Context) : LicenseIssuer {
         }
 
     private val registryDatabase by lazy(LazyThreadSafetyMode.SYNCHRONIZED) { LicenseRegistryDatabase(context) }
-
     private fun registry(): LicenseRegistryDatabase = registryDatabase
+
+    private fun readMeta(db: android.database.sqlite.SQLiteDatabase, key: String, fallback: Int): Int =
+        db.rawQuery("SELECT meta_value FROM registry_meta WHERE meta_key = ?", arrayOf(key)).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0).toIntOrNull() ?: fallback else fallback
+        }
+
+    private fun readMetaLong(db: android.database.sqlite.SQLiteDatabase, key: String, fallback: Long): Long =
+        db.rawQuery("SELECT meta_value FROM registry_meta WHERE meta_key = ?", arrayOf(key)).use { cursor ->
+            if (cursor.moveToFirst()) cursor.getString(0).toLongOrNull() ?: fallback else fallback
+        }
+
+    private fun writeMetaLong(db: android.database.sqlite.SQLiteDatabase, key: String, value: Long) {
+        val values = ContentValues().apply { put("meta_key", key); put("meta_value", value.toString()) }
+        check(db.insertWithOnConflict("registry_meta", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
+            "ذخیره شمارنده صدور مجوز ناموفق بود."
+        }
+    }
+
+    private fun writeMeta(db: android.database.sqlite.SQLiteDatabase, key: String, value: Int) {
+        val values = ContentValues().apply { put("meta_key", key); put("meta_value", value.toString()) }
+        check(db.insertWithOnConflict("registry_meta", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
+            "ذخیره شمارنده چرخه صدور مجوز ناموفق بود."
+        }
+    }
 
     private fun usernameHash(username: String): String =
         MessageDigest.getInstance("SHA-256")
@@ -146,42 +171,49 @@ private class AdminLicenseIssuer(private val context: Context) : LicenseIssuer {
             .joinToString("") { "%02x".format(it) }
 }
 
-/** Indexed SQLite registry: avoids rewriting a large preferences set for every issued license. */
 private class LicenseRegistryDatabase(context: Context) :
-    SQLiteOpenHelper(context, "emamreza_license_registry.db", null, 1) {
+    SQLiteOpenHelper(context, "emamreza_license_registry.db", null, 2) {
 
     private val appContext = context.applicationContext
 
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             "CREATE TABLE registered_users (" +
-                "username_hash TEXT NOT NULL PRIMARY KEY, " +
-                "sequence INTEGER NOT NULL)"
+                "username_hash TEXT NOT NULL PRIMARY KEY, sequence INTEGER NOT NULL, " +
+                "username TEXT NOT NULL DEFAULT '', issue_count INTEGER NOT NULL DEFAULT 0, " +
+                "last_issued_at INTEGER NOT NULL DEFAULT 0, last_cycle INTEGER NOT NULL DEFAULT 1)"
         )
         db.execSQL("CREATE TABLE registry_meta (meta_key TEXT NOT NULL PRIMARY KEY, meta_value TEXT NOT NULL)")
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE registered_users ADD COLUMN username TEXT NOT NULL DEFAULT ''")
+            db.execSQL("ALTER TABLE registered_users ADD COLUMN issue_count INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE registered_users ADD COLUMN last_issued_at INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE registered_users ADD COLUMN last_cycle INTEGER NOT NULL DEFAULT 1")
+            db.execSQL("UPDATE registered_users SET issue_count = CASE WHEN sequence > 0 THEN sequence ELSE 1 END")
+        }
+    }
 
-    fun openRegistry(): SQLiteDatabase =
-        super.getWritableDatabase().also(::migrateLegacyPreferences)
+    fun openRegistry(): SQLiteDatabase = super.getWritableDatabase().also(::migrateLegacyPreferences)
 
     private fun migrateLegacyPreferences(db: SQLiteDatabase) {
-        val migrated = db.rawQuery(
-            "SELECT 1 FROM registry_meta WHERE meta_key = 'legacy_preferences_migrated'",
-            null
-        ).use { it.moveToFirst() }
-        if (migrated) return
-
+        val migrated = db.rawQuery("SELECT 1 FROM registry_meta WHERE meta_key = 'legacy_preferences_migrated'", null).use { it.moveToFirst() }
         synchronized(this) {
-            val checkedAgain = db.rawQuery(
-                "SELECT 1 FROM registry_meta WHERE meta_key = 'legacy_preferences_migrated'",
-                null
-            ).use { it.moveToFirst() }
-            if (checkedAgain) return
-
             val prefs = appContext.getSharedPreferences("emamreza_admin_license_registry", Context.MODE_PRIVATE)
             val legacyUsers = prefs.getStringSet("registered_usernames", emptySet())?.toList().orEmpty()
+            if (migrated) {
+                legacyUsers.forEach { legacyName ->
+                    val normalized = legacyName.lowercase(Locale.ROOT)
+                    val hash = MessageDigest.getInstance("SHA-256")
+                        .digest(normalized.toByteArray(StandardCharsets.UTF_8))
+                        .joinToString("") { "%02x".format(it) }
+                    val values = ContentValues().apply { put("username", legacyName) }
+                    db.update("registered_users", values, "username_hash = ? AND username = ''", arrayOf(hash))
+                }
+                return
+            }
             db.beginTransaction()
             try {
                 legacyUsers.forEach { legacyName ->
@@ -191,24 +223,24 @@ private class LicenseRegistryDatabase(context: Context) :
                         .joinToString("") { "%02x".format(it) }
                     val values = ContentValues().apply {
                         put("username_hash", hash)
-                        put("sequence", prefs.getLong("sequence_$normalized", prefs.getLong("sequence_$legacyName", 0L)))
+                        val oldSequence = prefs.getLong("sequence_$normalized", prefs.getLong("sequence_$legacyName", 0L))
+                        put("sequence", oldSequence)
+                        put("username", legacyName)
+                        put("issue_count", maxOf(1L, oldSequence).coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
                     }
                     db.insertWithOnConflict("registered_users", null, values, SQLiteDatabase.CONFLICT_REPLACE)
                 }
-                val marker = ContentValues().apply {
-                    put("meta_key", "legacy_preferences_migrated")
-                    put("meta_value", "1")
-                }
+                val marker = ContentValues().apply { put("meta_key", "legacy_preferences_migrated"); put("meta_value", "1") }
                 db.insertWithOnConflict("registry_meta", null, marker, SQLiteDatabase.CONFLICT_REPLACE)
                 val count = db.rawQuery("SELECT COUNT(*) FROM registered_users", null).use { cursor ->
-                    check(cursor.moveToFirst())
-                    cursor.getInt(0)
+                    check(cursor.moveToFirst()); cursor.getInt(0)
                 }
-                val countValues = ContentValues().apply {
-                    put("meta_key", "registered_count")
-                    put("meta_value", count.toString())
-                }
-                db.insertWithOnConflict("registry_meta", null, countValues, SQLiteDatabase.CONFLICT_REPLACE)
+                val values = ContentValues().apply { put("meta_key", "registered_count"); put("meta_value", count.toString()) }
+                db.insertWithOnConflict("registry_meta", null, values, SQLiteDatabase.CONFLICT_REPLACE)
+                val cycleUsed = ContentValues().apply { put("meta_key", "cycle_issued"); put("meta_value", count.toString()) }
+                db.insertWithOnConflict("registry_meta", null, cycleUsed, SQLiteDatabase.CONFLICT_REPLACE)
+                val cycle = ContentValues().apply { put("meta_key", "cycle_number"); put("meta_value", "1") }
+                db.insertWithOnConflict("registry_meta", null, cycle, SQLiteDatabase.CONFLICT_REPLACE)
                 db.setTransactionSuccessful()
             } finally {
                 db.endTransaction()
