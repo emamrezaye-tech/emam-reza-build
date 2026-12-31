@@ -178,21 +178,11 @@ internal object AttachmentFileEncryption {
     }
 
     /** Produces a short-lived plaintext cache copy for external viewers; caller must delete it. */
-    fun decryptToCache(
-        context: Context,
-        uri: Uri,
-        keyAlias: String = KEY_ALIAS,
-        originalFileName: String = ""
-    ): File {
+    fun decryptToCache(context: Context, uri: Uri, keyAlias: String = KEY_ALIAS): File {
         val directory = File(context.cacheDir, "attachments-open").apply {
             check(exists() || mkdirs()) { "ساخت پوشه موقت بازکردن پیوست ناموفق بود." }
         }
-        // Several Android media players inspect the filename extension in addition
-        // to the MIME type. Keep the original extension on the decrypted cache file.
-        val extension = originalFileName.substringAfterLast('.', "")
-            .takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) }
-            ?.let { ".$it" } ?: ".tmp"
-        val output = File.createTempFile("opened-", extension, directory)
+        val output = File.createTempFile("opened-", ".tmp", directory)
         try {
             openInputStream(context, uri, keyAlias).use { input ->
                 FileOutputStream(output).use { target -> input.copyTo(target) }

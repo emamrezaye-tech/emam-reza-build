@@ -29,30 +29,15 @@ object ExportManager {
                 }
                 query.use { c ->
                     for (i in 0 until c.columnCount) headers.add(label(c.getColumnName(i)))
-                    if (scope == BackupScope.ALL) headers.add("بخش")
-                    while (c.moveToNext()) {
-                        val values = (0 until c.columnCount).map { i ->
-                            val column = c.getColumnName(i)
-                            val raw = if (c.getType(i) == android.database.Cursor.FIELD_TYPE_NULL) "" else if (c.getType(i) == android.database.Cursor.FIELD_TYPE_BLOB) "[داده باینری]" else c.getString(i) ?: ""
-                            when {
-                                column == "createdAt" -> raw.toLongOrNull()?.let { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(it)) } ?: raw
-                                column.endsWith("Uri") || column == "mediaUris" -> if (raw.isBlank()) "" else "پیوست دارد"
-                                else -> raw
-                            }
+                    while (c.moveToNext()) rows.add((0 until c.columnCount).map { i ->
+                        val column = c.getColumnName(i)
+                        val raw = if (c.getType(i) == android.database.Cursor.FIELD_TYPE_NULL) "" else if (c.getType(i) == android.database.Cursor.FIELD_TYPE_BLOB) "[داده باینری]" else c.getString(i) ?: ""
+                        when {
+                            column == "createdAt" -> raw.toLongOrNull()?.let { java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).format(java.util.Date(it)) } ?: raw
+                            column.endsWith("Uri") || column == "mediaUris" -> if (raw.isBlank()) "" else "پیوست دارد"
+                            else -> raw
                         }
-                        if (scope == BackupScope.ALL) {
-                            val section = if (table == "attachments") {
-                                when (runCatching { c.getString(c.getColumnIndexOrThrow("ownerType")) }.getOrDefault("")) {
-                                    "person" -> "اشخاص"
-                                    "foreign" -> "اتباع"
-                                    "watch" -> "دیده‌بان"
-                                    "virtual_space" -> "فضای مجازی"
-                                    else -> "نامشخص"
-                                }
-                            } else title(table)
-                            rows.add(values + section)
-                        } else rows.add(values)
-                    }
+                    })
                 }
                 Sheet(title(table), headers, rows)
             }
@@ -163,20 +148,12 @@ object ExportManager {
     }
 
     private fun writeCsv(out:java.io.OutputStream, sheets:List<Sheet>) {
-        val w=OutputStreamWriter(out,Charsets.UTF_8)
-        w.write("\uFEFF")
-        // CSV has no worksheet concept. Export every selected table as one rectangular
-        // dataset so spreadsheet and phone viewers cannot stop at the first section.
-        val headers = sheets.flatMap { it.headers }.distinct()
-        w.append(headers.joinToString(",") { csvCell(it) }).append("\r\n")
-        sheets.forEach { sheet ->
-            val positions = sheet.headers.withIndex().associate { it.value to it.index }
-            sheet.rows.forEach { row ->
-                val values = headers.map { header ->
-                    positions[header]?.let { row.getOrNull(it).orEmpty() }.orEmpty()
-                }
-                w.append(values.joinToString(",") { csvCell(it) }).append("\r\n")
-            }
+        val w=OutputStreamWriter(out,Charsets.UTF_8); w.write("\uFEFF")
+        sheets.forEachIndexed { index, sh ->
+            if(sheets.size>1) w.append("بخش,").append(csvCell(sh.name)).append("\r\n")
+            w.append(sh.headers.joinToString(","){csvCell(it)}).append("\r\n")
+            sh.rows.forEach { row->w.append(row.joinToString(","){csvCell(it)}).append("\r\n") }
+            if(index!=sheets.lastIndex) w.append("\r\n")
         }
         w.flush()
     }
