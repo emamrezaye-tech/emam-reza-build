@@ -1,5 +1,6 @@
 package ir.emamreza.records.license
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,12 +20,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import ir.emamreza.records.security.OfflineLicenseSecurity
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -132,20 +137,30 @@ private fun LicenseUsersDialog(
                 if (users.isEmpty()) Text("هنوز سابقه‌ای برای نمایش وجود ندارد.")
                 users.forEach { user ->
                     var expanded by remember(user.username) { mutableStateOf(false) }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("نام کاربری ثبت‌شده: " + user.username, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
-                        Text("تعداد کدهای صادرشده: " + user.issuedCount)
-                        Text("آخرین صدور: " + if (user.lastIssuedAt > 0) dateFormat.format(Date(user.lastIssuedAt)) else "نامشخص")
-                        Text("چرخه آخرین صدور: " + user.lastCycle)
-                        TextButton(onClick = { expanded = !expanded }) {
-                            Text(if (expanded) "بستن تاریخچه صدورها" else "مشاهده تاریخچه همه صدورها")
-                        }
-                        if (expanded) {
-                            issuer.issueHistory(user.username, 500).forEach { issue ->
-                                Text(
-                                    "مجوز شماره ${issue.sequence} | صدور: ${dateFormat.format(Date(issue.issuedAt))} | انقضا: ${dateFormat.format(Date(issue.expiresAt))}",
-                                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall
-                                )
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF0B4033)),
+                        border = BorderStroke(1.dp, Color(0xFFD8B65D))
+                    ) {
+                        Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("نام کاربری: " + user.username,
+                                style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                                color = Color(0xFFFFD978),
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                            Text("تعداد کل کدهای صادرشده: " + user.issuedCount)
+                            Text("آخرین تاریخ صدور: " + if (user.lastIssuedAt > 0) dateFormat.format(Date(user.lastIssuedAt)) else "نامشخص")
+                            Text("چرخه آخرین صدور: " + user.lastCycle)
+                            TextButton(onClick = { expanded = !expanded }) {
+                                Text(if (expanded) "بستن تاریخچه صدورها" else "مشاهده تاریخچه همه صدورها")
+                            }
+                            if (expanded) {
+                                issuer.issueHistory(user.username, 500).forEach { issue ->
+                                    Text(
+                                        "مجوز شماره ${issue.sequence} | صدور: ${dateFormat.format(Date(issue.issuedAt))} | انقضا: ${dateFormat.format(Date(issue.expiresAt))}",
+                                        style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                                    )
+                                }
                             }
                         }
                     }
