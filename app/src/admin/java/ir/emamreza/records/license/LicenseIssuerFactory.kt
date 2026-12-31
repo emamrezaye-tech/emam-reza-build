@@ -80,6 +80,21 @@ private class AdminLicenseIssuer(private val context: Context) : LicenseIssuer {
         }
     }
 
+    override fun issueHistory(username: String, limit: Int): List<LicenseIssueHistory> = synchronized(ISSUE_LOCK) {
+        val hash = usernameHash(username.trim().lowercase(Locale.ROOT))
+        registry().openRegistry().rawQuery(
+            "SELECT sequence, issued_at, expires_at FROM license_issue_history " +
+                "WHERE username_hash = ? ORDER BY issued_at DESC LIMIT ?",
+            arrayOf(hash, limit.coerceIn(1, 5000).toString())
+        ).use { cursor ->
+            buildList {
+                while (cursor.moveToNext()) add(
+                    LicenseIssueHistory(cursor.getLong(0), cursor.getLong(1), cursor.getLong(2))
+                )
+            }
+        }
+    }
+
     override fun issueCode(username: String, deviceBinding: String, expiresAt: Long, sequence: Long): String =
         synchronized(ISSUE_LOCK) {
             require(username.matches(Regex("[A-Za-z0-9._-]{3,32}"))) { "نام کاربری باید ۳ تا ۳۲ نویسه انگلیسی باشد." }
@@ -128,6 +143,17 @@ private class AdminLicenseIssuer(private val context: Context) : LicenseIssuer {
                 check(db.insertWithOnConflict("registered_users", null, values, SQLiteDatabase.CONFLICT_REPLACE) != -1L) {
                     "ثبت سابقه صدور مجوز ناموفق بود؛ کد صادرشده را تحویل ندهید."
                 }
+                val historyValues = ContentValues().apply {
+                    put("username_hash", usernameHash)
+                    put("username", username)
+                    put("sequence", sequence)
+                    put("issued_at", issuedAt)
+                    put("expires_at", expiresAt)
+                    put("code_id", codeId)
+                }
+                check(db.insert("license_issue_history", null, historyValues) != -1L) {
+                    "ثبت تاریخچه صدور مجوز ناموفق بود؛ کد صادرشده را تحویل ندهید."
+                }
                 if (existing == null) writeMeta(db, "registered_count", readMeta(db, "registered_count", 0) + 1)
                 writeMeta(db, "cycle_number", cycle)
                 writeMetaLong(db, "cycle_issued", nextIssuedTotal)
@@ -172,7 +198,7 @@ private class AdminLicenseIssuer(private val context: Context) : LicenseIssuer {
 }
 
 private class LicenseRegistryDatabase(context: Context) :
-    SQLiteOpenHelper(context, "emamreza_license_registry.db", null, 2) {
+    SQLiteOpenHelper(context, "emamreza_license_registry.db", null, 3) {
 
     private val appContext = context.applicationContext
 
@@ -184,6 +210,7 @@ private class LicenseRegistryDatabase(context: Context) :
                 "last_issued_at INTEGER NOT NULL DEFAULT 0, last_cycle INTEGER NOT NULL DEFAULT 1)"
         )
         db.execSQL("CREATE TABLE registry_meta (meta_key TEXT NOT NULL PRIMARY KEY, meta_value TEXT NOT NULL)")
+        createIssueHistoryTable(db)
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
@@ -194,6 +221,17 @@ private class LicenseRegistryDatabase(context: Context) :
             db.execSQL("ALTER TABLE registered_users ADD COLUMN last_cycle INTEGER NOT NULL DEFAULT 1")
             db.execSQL("UPDATE registered_users SET issue_count = CASE WHEN sequence > 0 THEN sequence ELSE 1 END")
         }
+        if (oldVersion < 3) createIssueHistoryTable(db)
+    }
+
+    private fun createIssueHistoryTable(db: SQLiteDatabase) {
+        db.execSQL(
+            "CREATE TABLE IF NOT EXISTS license_issue_history (" +
+                "id INTEGER PRIMARY KEY AUTOINCREMENT, username_hash TEXT NOT NULL, " +
+                "username TEXT NOT NULL, sequence INTEGER NOT NULL, issued_at INTEGER NOT NULL, " +
+                "expires_at INTEGER NOT NULL, code_id TEXT NOT NULL UNIQUE)"
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_license_issue_history_user ON license_issue_history(username_hash, issued_at DESC)")
     }
 
     fun openRegistry(): SQLiteDatabase = super.getWritableDatabase().also(::migrateLegacyPreferences)
