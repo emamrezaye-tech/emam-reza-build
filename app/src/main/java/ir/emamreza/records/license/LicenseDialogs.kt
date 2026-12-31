@@ -131,11 +131,23 @@ private fun LicenseUsersDialog(
                     label = { Text("جست‌وجوی نام کاربری") }, singleLine = true)
                 if (users.isEmpty()) Text("هنوز سابقه‌ای برای نمایش وجود ندارد.")
                 users.forEach { user ->
+                    var expanded by remember(user.username) { mutableStateOf(false) }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("نام کاربری ثبت‌شده: " + user.username, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         Text("تعداد کدهای صادرشده: " + user.issuedCount)
                         Text("آخرین صدور: " + if (user.lastIssuedAt > 0) dateFormat.format(Date(user.lastIssuedAt)) else "نامشخص")
                         Text("چرخه آخرین صدور: " + user.lastCycle)
+                        TextButton(onClick = { expanded = !expanded }) {
+                            Text(if (expanded) "بستن تاریخچه صدورها" else "مشاهده تاریخچه همه صدورها")
+                        }
+                        if (expanded) {
+                            issuer.issueHistory(user.username, 500).forEach { issue ->
+                                Text(
+                                    "مجوز شماره ${issue.sequence} | صدور: ${dateFormat.format(Date(issue.issuedAt))} | انقضا: ${dateFormat.format(Date(issue.expiresAt))}",
+                                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
                     }
                 }
             }
