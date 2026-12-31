@@ -184,21 +184,35 @@ class MainActivity : FragmentActivity() {
                 var form by remember { mutableStateOf(false) }
                 var saveResetKey by remember { mutableIntStateOf(0) }
                 var analytics by remember { mutableStateOf(false) }
+                var analyticsSectionDialog by remember { mutableStateOf(false) }
                 var duplicate by remember { mutableStateOf<Triple<CaseRecord, List<CaseRecord>, List<Uri>>?>(null) }
                 var backupMenu by remember { mutableStateOf(false) }
                 var exportMenu by remember { mutableStateOf(false) }
                 var exportFormatDialog by remember { mutableStateOf(false) }
-                var pendingExportScope by remember { mutableStateOf<BackupScope?>(null) }
+                var pendingExportScope by androidx.compose.runtime.saveable.rememberSaveable(
+                    stateSaver = androidx.compose.runtime.saveable.Saver<BackupScope?, String>(
+                        save = { it?.name ?: "" },
+                        restore = { saved -> saved.takeIf { it.isNotBlank() }?.let { BackupScope.valueOf(it) } }
+                    )
+                ) { mutableStateOf(null) }
                 var pendingExportFormat by remember { mutableStateOf("csv") }
                 var backupPasswordDialog by remember { mutableStateOf(false) }
                 var restorePasswordDialog by remember { mutableStateOf(false) }
-                var backupPassword by remember { mutableStateOf("") }
-                var pendingBackupScope by remember { mutableStateOf<BackupScope?>(null) }
+                var backupPassword by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+                var pendingBackupScope by androidx.compose.runtime.saveable.rememberSaveable(
+                    stateSaver = androidx.compose.runtime.saveable.Saver<BackupScope?, String>(
+                        save = { it?.name ?: "" },
+                        restore = { saved -> saved.takeIf { it.isNotBlank() }?.let { BackupScope.valueOf(it) } }
+                    )
+                ) { mutableStateOf(null) }
                 var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
                 var operationMessage by remember { mutableStateOf<String?>(null) }
                 var backupBusy by remember { mutableStateOf(false) }
                 var backupProgress by remember { mutableStateOf("آماده‌سازی...") }
                 var backupProgressPercent by remember { mutableStateOf<Float?>(null) }
+                var attachmentDownloadBusy by remember { mutableStateOf(false) }
+                var attachmentDownloadProgress by remember { mutableStateOf<Float?>(null) }
+                var attachmentDownloadText by remember { mutableStateOf("") }
                 var attachmentTarget by remember { mutableStateOf<Pair<String, Long>?>(null) }
                 var editingRecord by remember { mutableStateOf<Pair<String, Long>?>(null) }
                 var detailsTarget by remember { mutableStateOf<Pair<String, Long>?>(null) }
@@ -215,9 +229,22 @@ class MainActivity : FragmentActivity() {
                 var selectionMode by remember { mutableStateOf(false) }
                 var selectedIds by remember { mutableStateOf(setOf<Long>()) }
                 var bulkDeleteConfirm by remember { mutableStateOf(false) }
-                var pendingRecordDownloadItems by remember { mutableStateOf<List<RecordDownloadItem>>(emptyList()) }
-                var pendingRecordDownloadOwnerType by remember { mutableStateOf("person") }
-                var pendingFacePhotoUri by remember { mutableStateOf("") }
+                var pendingRecordDownloadItems by androidx.compose.runtime.saveable.rememberSaveable(
+                    stateSaver = androidx.compose.runtime.saveable.Saver<List<RecordDownloadItem>, String>(
+                        save = { rows -> org.json.JSONArray().apply {
+                            rows.forEach { row -> put(org.json.JSONObject().put("id", row.id).put("title", row.title).put("face", row.facePhotoUri)) }
+                        }.toString() },
+                        restore = { saved -> runCatching {
+                            val array = org.json.JSONArray(saved)
+                            List(array.length()) { index ->
+                                val row = array.getJSONObject(index)
+                                RecordDownloadItem(row.getLong("id"), row.optString("title"), row.optString("face"))
+                            }
+                        }.getOrDefault(emptyList()) }
+                    )
+                ) { mutableStateOf(emptyList()) }
+                var pendingRecordDownloadOwnerType by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("person") }
+                var pendingFacePhotoUri by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
                 var pendingFacePhotoName by remember { mutableStateOf("عکس-چهره.jpg") }
                 val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
                     externalPickerInProgress = false
@@ -283,14 +310,26 @@ class MainActivity : FragmentActivity() {
                     val items = pendingRecordDownloadItems
                     val ownerType = pendingRecordDownloadOwnerType
                     if (destination != null && items.isNotEmpty()) lifecycleScope.launch {
+                        attachmentDownloadBusy = true
+                        attachmentDownloadProgress = 0f
+                        attachmentDownloadText = "آماده‌سازی فایل‌های پیوست"
                         try {
                             val result = withContext(Dispatchers.IO) {
-                                RecordDownloadManager.exportSelectedRecordsZip(this@MainActivity, db.attachmentDao(), items, destination, ownerType)
+                                RecordDownloadManager.exportSelectedRecordsZip(this@MainActivity, db.attachmentDao(), items, destination, ownerType) { done, total, name ->
+                                    runOnUiThread {
+                                        attachmentDownloadProgress = if (total > 0L) (done.toFloat() / total).coerceIn(0f, 1f) else null
+                                        attachmentDownloadText = if (total > 0L) "$name - ${(done * 100 / total).coerceIn(0L, 100L)}٪"
+                                            else "$name - ${done / (1024 * 1024)} مگابایت دریافت شده"
+                                    }
+                                }
                             }
                             operationMessage = "دانلود گروهی انجام شد: ${result.first} فایل؛ ناموفق: ${result.second}"
                         } catch (e: Exception) {
                             operationMessage = "دانلود گروهی ناموفق بود: ${e.message ?: "خطای نامشخص"}"
                         } finally {
+                            attachmentDownloadBusy = false
+                            attachmentDownloadProgress = null
+                            attachmentDownloadText = ""
                             pendingRecordDownloadItems = emptyList()
                         }
                     } else pendingRecordDownloadItems = emptyList()
@@ -299,14 +338,26 @@ class MainActivity : FragmentActivity() {
                     externalPickerInProgress = false
                     val source = pendingFacePhotoUri
                     if (destination != null && source.isNotBlank()) lifecycleScope.launch {
+                        attachmentDownloadBusy = true
+                        attachmentDownloadProgress = 0f
+                        attachmentDownloadText = "آماده‌سازی عکس چهره"
                         try {
                             withContext(Dispatchers.IO) {
-                                RecordDownloadManager.saveUri(this@MainActivity, Uri.parse(source), destination)
+                                RecordDownloadManager.saveUri(this@MainActivity, Uri.parse(source), destination) { done, total ->
+                                    runOnUiThread {
+                                        attachmentDownloadProgress = if (total > 0L) (done.toFloat() / total).coerceIn(0f, 1f) else null
+                                        attachmentDownloadText = if (total > 0L) "عکس چهره - ${(done * 100 / total).coerceIn(0L, 100L)}٪"
+                                            else "عکس چهره - ${done / (1024 * 1024)} مگابایت دریافت شده"
+                                    }
+                                }
                             }
                             operationMessage = "عکس چهره ذخیره شد."
                         } catch (e: Exception) {
                             operationMessage = "ذخیره عکس چهره ناموفق بود: ${e.message ?: "خطای نامشخص"}"
                         } finally {
+                            attachmentDownloadBusy = false
+                            attachmentDownloadProgress = null
+                            attachmentDownloadText = ""
                             pendingFacePhotoUri = ""
                         }
                     } else pendingFacePhotoUri = ""
@@ -362,7 +413,7 @@ class MainActivity : FragmentActivity() {
                                 selectedIds = emptySet()
                                 showMainMenu = false
                             })
-                            DropdownMenuItem(text = { Text("تحلیل و آماردهی") }, onClick = { analytics=true; selectionMode=false; selectedIds=emptySet(); showMainMenu=false })
+                            DropdownMenuItem(text = { Text("تحلیل و آماردهی") }, onClick = { showMainMenu=false; if (dashboard) analyticsSectionDialog=true else { analytics=true; selectionMode=false; selectedIds=emptySet() } })
                             DropdownMenuItem(text = { Text("خروجی اطلاعات") }, onClick = { exportMenu=true; showMainMenu=false })
                             DropdownMenuItem(text = { Text("پشتیبان‌گیری و بازیابی") }, onClick = { showBackupSettings=true; showMainMenu=false })
                             DropdownMenuItem(text = { Text("تغییر رمز ورود") }, onClick = { showChangePassword=true; showMainMenu=false })
@@ -497,6 +548,7 @@ class MainActivity : FragmentActivity() {
                         } else if (dashboard) {
                             DashboardHome(people.size, foreigners.size, watches.size, virtualRecords.size,
                                 onOpen = { selected -> page=selected; dashboard=false; search=""; analytics=false; selectionMode=false; selectedIds=emptySet() },
+                                onAnalytics = { selected -> page=selected; dashboard=false; analytics=true; search=""; selectionMode=false; selectedIds=emptySet() },
                                 onSettings = { showMainMenu=true })
                         } else {
                         if (!analytics) {
@@ -752,6 +804,38 @@ class MainActivity : FragmentActivity() {
                         }
                     }
                 }
+                if (analyticsSectionDialog) {
+                    AlertDialog(
+                        onDismissRequest = { analyticsSectionDialog = false },
+                        title = { Text("انتخاب بخش برای تحلیل و آماردهی") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    Page.PEOPLE to "آمار اشخاص",
+                                    Page.FOREIGN to "آمار اتباع",
+                                    Page.WATCH to "آمار دیده‌بان",
+                                    Page.VIRTUAL_SPACE to "آمار فضای مجازی"
+                                ).forEach { (selectedPage, label) ->
+                                    OutlinedButton(
+                                        onClick = {
+                                            page = selectedPage
+                                            dashboard = false
+                                            analytics = true
+                                            search = ""
+                                            selectionMode = false
+                                            selectedIds = emptySet()
+                                            analyticsSectionDialog = false
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) { Text(label) }
+                                }
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(onClick = { analyticsSectionDialog = false }) { Text("بستن") }
+                        }
+                    )
+                }
                 if (exportFormatDialog) {
                     AlertDialog(
                         onDismissRequest = { exportFormatDialog = false; pendingExportScope = null },
@@ -899,6 +983,26 @@ class MainActivity : FragmentActivity() {
                 operationMessage?.let { msg ->
                     AlertDialog(onDismissRequest = { operationMessage = null }, title = { Text("گزارش عملیات") },
                         text = { Text(msg) }, confirmButton = { TextButton(onClick = { operationMessage = null }) { Text("متوجه شدم") } })
+                }
+                if (attachmentDownloadBusy) {
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text("در حال دانلود مستندات") },
+                        text = {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(attachmentDownloadText)
+                                if (attachmentDownloadProgress != null) {
+                                    LinearProgressIndicator(progress = { attachmentDownloadProgress!! }, modifier = Modifier.fillMaxWidth())
+                                    Text("${(attachmentDownloadProgress!! * 100).toInt()}٪")
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                    Text("در حال دریافت داده‌ها…")
+                                }
+                                Text("لطفاً تا پایان عملیات منتظر بمانید.")
+                            }
+                        },
+                        confirmButton = {}
+                    )
                 }
                 if (showAboutDialog) {
                     AlertDialog(
@@ -1513,11 +1617,20 @@ private fun ShrineHeroBanner() {
 @Composable
 private fun DashboardHome(
     peopleCount: Int, foreignCount: Int, watchCount: Int, virtualCount: Int,
-    onOpen: (Page) -> Unit, onSettings: () -> Unit
+    onOpen: (Page) -> Unit, onAnalytics: (Page) -> Unit, onSettings: () -> Unit
 ) {
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Card(Modifier.fillMaxWidth().height(166.dp), shape=RoundedCornerShape(8.dp,8.dp,22.dp,22.dp),
-            colors=CardDefaults.cardColors(containerColor=Color(0xFF07382F))) {
+    val total = peopleCount + foreignCount + watchCount + virtualCount
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Card(
+            Modifier.fillMaxWidth().height(188.dp),
+            shape = RoundedCornerShape(26.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF07382D)),
+            border = androidx.compose.foundation.BorderStroke(1.3.dp, Color(0xFFD8B65D)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 6.dp)
+        ) {
             Box(Modifier.fillMaxSize()) {
                 Image(
                     painter = painterResource(id = R.drawable.imam_reza_shrine),
@@ -1527,42 +1640,96 @@ private fun DashboardHome(
                 )
                 Box(
                     Modifier.fillMaxSize().background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(
-                            listOf(Color(0x99031B16), Color(0x33031B16), Color(0xAA031B16))
+                        androidx.compose.ui.graphics.Brush.horizontalGradient(
+                            listOf(Color(0xEE03251D), Color(0x9903251D), Color(0xCC03251D))
                         )
                     )
                 )
                 Column(
-                    Modifier.align(androidx.compose.ui.Alignment.Center).fillMaxWidth().padding(horizontal = 10.dp),
-                    horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                    Modifier.align(androidx.compose.ui.Alignment.CenterEnd).fillMaxWidth().padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalAlignment = androidx.compose.ui.Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
                 ) {
-                    Text(
-                        "السلام علیک یا علی بن موسی‌الرضا (ع)",
-                        color = Color(0xFFFFE6A6),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontFamily = FontFamily(Font(R.font.noto_nastaliq_urdu)),
-                        maxLines = 1,
-                        softWrap = false,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                    Text("سامانه مدیریت و ثبت اطلاعات", color = Color.White, style = MaterialTheme.typography.labelSmall)
+                    Text("بسم‌الله الرحمن الرحیم", color = Color(0xFFE7C66D),
+                        style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    Text("سامانه امام رضا (ع)", color = Color(0xFFFFF1D1),
+                        style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text("سامانه مدیریت و ثبت اطلاعات", color = Color(0xFFE2D7B5),
+                        style = MaterialTheme.typography.bodySmall)
+                    Row(
+                        Modifier.clip(RoundedCornerShape(50)).background(Color(0xAA0A5A43)).padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(Icons.Default.Security, contentDescription = null, tint = Color(0xFFFFD978), modifier = Modifier.size(15.dp))
+                        Text("محیط امن و آفلاین", color = Color(0xFFFFE6A6), style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            DashboardTile("دیده‌بان","پایش و رصد",Icons.Default.Visibility,watchCount,Modifier.weight(1f).height(146.dp)){ onOpen(Page.WATCH) }
-            DashboardTile("ثبت مشخصات افراد","اطلاعات اشخاص",Icons.Default.Groups,peopleCount,Modifier.weight(1f).height(146.dp)){ onOpen(Page.PEOPLE) }
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF0B4033)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8F743D))
+        ) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f), horizontalAlignment = androidx.compose.ui.Alignment.End) {
+                    Text("مجموع پرونده‌های ثبت‌شده", color = Color(0xFFE9DFC4), style = MaterialTheme.typography.labelMedium)
+                    Text(total.toString(), color = Color(0xFFFFD978), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                }
+                Box(
+                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)).background(Color(0xFF155642)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    Icon(Icons.Default.FolderCopy, contentDescription = null, tint = Color(0xFFFFD978), modifier = Modifier.size(27.dp))
+                }
+            }
         }
-        DashboardTile("ثبت مشخصات اتباع","اطلاعات اتباع و مهمانان",Icons.Default.Public,foreignCount,Modifier.fillMaxWidth().height(112.dp)){ onOpen(Page.FOREIGN) }
-        DashboardTile("فضای مجازی","ثبت و پایش فضای مجازی",Icons.Default.Language,virtualCount,Modifier.fillMaxWidth().height(104.dp)){ onOpen(Page.VIRTUAL_SPACE) }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            DashboardSmallTile("تنظیمات و پشتیبان‌گیری",Icons.Default.Settings,Modifier.weight(1f).height(106.dp),onSettings)
-            DashboardSmallTile("راهنما و درباره برنامه",Icons.Default.Info,Modifier.weight(1f).height(106.dp),onSettings)
+        Text("بخش‌های سامانه", color = Color(0xFFFFE6A6), fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.titleMedium, modifier = Modifier.fillMaxWidth(),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardTile("ثبت مشخصات افراد","پرونده‌های اشخاص",Icons.Default.Groups,peopleCount,Modifier.weight(1f).height(150.dp)){ onOpen(Page.PEOPLE) }
+            DashboardTile("ثبت مشخصات اتباع","پرونده‌های اتباع",Icons.Default.Public,foreignCount,Modifier.weight(1f).height(150.dp)){ onOpen(Page.FOREIGN) }
         }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            DashboardTile("دیده‌بان","ثبت و پایش مشاهدات",Icons.Default.Visibility,watchCount,Modifier.weight(1f).height(150.dp)){ onOpen(Page.WATCH) }
+            DashboardTile("فضای مجازی","ثبت و پایش محتوا",Icons.Default.Language,virtualCount,Modifier.weight(1f).height(150.dp)){ onOpen(Page.VIRTUAL_SPACE) }
+        }
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = Color(0xFF08372C)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF8F743D))
+        ) {
+            Column(Modifier.fillMaxWidth().padding(13.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Icon(Icons.Default.Analytics, contentDescription = null, tint = Color(0xFFFFD978))
+                    Spacer(Modifier.width(8.dp))
+                    Text("تحلیل و آماردهی مستقل", color = Color(0xFFFFE6A6), fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DashboardSmallTile("آمار اشخاص",Icons.Default.Assessment,Modifier.weight(1f).height(76.dp)){ onAnalytics(Page.PEOPLE) }
+                    DashboardSmallTile("آمار اتباع",Icons.Default.Assessment,Modifier.weight(1f).height(76.dp)){ onAnalytics(Page.FOREIGN) }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    DashboardSmallTile("آمار دیده‌بان",Icons.Default.Assessment,Modifier.weight(1f).height(76.dp)){ onAnalytics(Page.WATCH) }
+                    DashboardSmallTile("آمار فضای مجازی",Icons.Default.Assessment,Modifier.weight(1f).height(76.dp)){ onAnalytics(Page.VIRTUAL_SPACE) }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            DashboardSmallTile("تنظیمات و پشتیبان‌گیری",Icons.Default.Settings,Modifier.weight(1f).height(88.dp),onSettings)
+            DashboardSmallTile("راهنما و درباره برنامه",Icons.Default.Info,Modifier.weight(1f).height(88.dp),onSettings)
+        }
+        Spacer(Modifier.height(8.dp))
     }
 }
-
 @Composable
 private fun DashboardTile(title:String,subtitle:String,icon:ImageVector,count:Int,modifier:Modifier=Modifier,onClick:()->Unit) {
     Card(onClick=onClick,modifier=modifier,shape=RoundedCornerShape(22.dp),
