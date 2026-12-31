@@ -132,7 +132,7 @@ private fun LicenseUsersDialog(
                 if (users.isEmpty()) Text("هنوز سابقه‌ای برای نمایش وجود ندارد.")
                 users.forEach { user ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text("نام کاربری: " + user.username)
+                        Text("نام کاربری ثبت‌شده: " + user.username, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
                         Text("تعداد کدهای صادرشده: " + user.issuedCount)
                         Text("آخرین صدور: " + if (user.lastIssuedAt > 0) dateFormat.format(Date(user.lastIssuedAt)) else "نامشخص")
                         Text("چرخه آخرین صدور: " + user.lastCycle)
