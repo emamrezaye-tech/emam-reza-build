@@ -280,7 +280,10 @@ object BackupManager {
                                     val safeName = row.optString("displayName").replace(Regex("[^A-Za-z0-9._-]"), "_").take(80).ifBlank { "attachment" }
                                     val file = File(restoredAttachmentFiles, "${UUID.randomUUID()}-$safeName")
                                     zip.getInputStream(entry).use { src ->
-                                        runInterruptible(Dispatchers.IO) {
+                                        // Keep the database transaction on its owning IO thread while
+                                        // staging media. Switching Dispatchers inside the transaction
+                                        // can move SQLite work to another thread and break transaction scope.
+                                        runInterruptible {
                                             AttachmentFileEncryption.encryptFrom(context, src, file) { bytes ->
                                                 reportProgress("در حال رمزگذاری پیوست بازیابی‌شده: ${formatBytes(bytes)}")
                                             }
@@ -561,7 +564,10 @@ object BackupManager {
         return try {
             onProgress("در حال بازیابی پیوست: ${entryName.substringAfterLast('/').take(36)}")
             zip.getInputStream(entry).use { src ->
-                runInterruptible(Dispatchers.IO) {
+                // This helper is called while the restore transaction is active. The outer
+                // restore already runs on Dispatchers.IO; do not dispatch the transaction's
+                // file staging to a different IO worker thread.
+                runInterruptible {
                     AttachmentFileEncryption.encryptFrom(context, src, file) { bytes ->
                         onProgress("در حال بازیابی پیوست: ${formatBytes(bytes)}")
                     }
